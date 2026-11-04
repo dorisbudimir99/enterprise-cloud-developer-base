@@ -1,16 +1,38 @@
-const { handler } = require('../index.js');
+const jwt = require('jsonwebtoken');
+const { createHandler } = require('../index.js');
 
-describe('Coupon to secure', () => {
+const JWT_SECRET = '0HXc4w5NEzA61HkV';
 
-  test('Should return success status', async (done) => {
+describe('Coupon secure endpoint', () => {
+  test('returns success for a valid bearer token', async () => {
+    const token = jwt.sign(
+      { sub: 'tester1', username: 'tester1' },
+      JWT_SECRET,
+      { expiresIn: 3600 }
+    );
 
-    const expectedResponse = { status: 'success' };
+    const result = await createHandler()({
+      headers: { Authorization: `Bearer ${token}` }
+    });
 
-    const response = await handler({}, null);
-    const responseParsed = JSON.parse(response.body);
+    expect(result.statusCode).toBe(200);
+    expect(JSON.parse(result.body)).toStrictEqual({
+      message: 'Token is valid',
+      username: 'tester1'
+    });
+  });
 
-    expect(responseParsed).toStrictEqual(expectedResponse);
+  test('returns 403 when the token is invalid', async () => {
+    const result = await createHandler()({
+      headers: { Authorization: 'Bearer invalid-token' }
+    });
 
-    done();
+    expect(result.statusCode).toBe(403);
+  });
+
+  test('returns 403 when the token is missing', async () => {
+    const result = await createHandler()({ headers: {} });
+
+    expect(result.statusCode).toBe(403);
   });
 });

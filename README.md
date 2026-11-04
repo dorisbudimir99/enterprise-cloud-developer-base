@@ -24,3 +24,15 @@ Part 2 provisions:
 - the `provider_id-campaign_id-index` global secondary index.
 
 The repository includes unit-test JSON, API output, table-description output, and index-query output for Part 2.
+
+## Assessment Part 3
+
+Part 3 secures the API with:
+
+- `coupons_get_token`, which retrieves users from the existing `users` DynamoDB table and verifies their 12-round bcrypt password hashes;
+- JWTs signed with the required assessment secret and a 3600-second expiration;
+- `POST /token`, which returns HTTP 403 for an invalid username or password;
+- `coupons_to_secure`, which validates bearer tokens before allowing access;
+- `GET /coupons/to_secure`, which returns HTTP 403 when token validation fails.
+
+The repository includes unit-test reports and live API output for successful authentication, invalid credentials, valid protected access, and invalid-token rejection.

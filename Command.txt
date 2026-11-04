@@ -64,3 +64,46 @@ $gsiResult | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part2_gsi_q
 # Save the table capacity and index configuration.
 $tableResult = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack dynamodb describe-table --table-name coupons | ConvertFrom-Json
 $tableResult | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part2_table_output.json
+
+Assessment Part 3 commands
+
+# Confirm LocalStack and the two supplied users.
+docker ps --filter "name=enterprise-cloud-localstack"
+aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack dynamodb scan --table-name users --projection-expression "username"
+
+# Install the Lambda dependencies and run both unit-test suites.
+npm install --prefix .\lambda\coupons_get_token
+npm install --prefix .\lambda\coupons_to_secure
+npm test --prefix .\lambda\coupons_get_token -- --runInBand --json --outputFile=..\..\part3_get_token_unit_test_output.json
+npm test --prefix .\lambda\coupons_to_secure -- --runInBand --json --outputFile=..\..\part3_to_secure_unit_test_output.json
+
+# Package and deploy the Part 3 Lambda functions.
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t3_update_coupons_get_token_lambda.sh"
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t3_update_coupons_to_secure_lambda.sh"
+
+# Request a JWT with valid credentials and save the response.
+$API_ID = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack apigateway get-rest-apis --query "items[?name=='coupons'].id | [0]" --output text
+$TOKEN_URL = "http://localhost:4566/_aws/execute-api/$API_ID/local/token"
+$validLogin = @{ username = "tester1"; password = "Pc4RM0AMKy5aSGfD" } | ConvertTo-Json
+$tokenResponse = Invoke-RestMethod -Uri $TOKEN_URL -Method POST -ContentType "application/json" -Body $validLogin
+$tokenResponse | ConvertTo-Json -Depth 10
+$tokenResponse | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part3_token_output.json
+
+# Confirm that invalid credentials return HTTP 403.
+$invalidLogin = @{ username = "tester1"; password = "wrong-password" } | ConvertTo-Json
+$invalidResult = try { Invoke-RestMethod -Uri $TOKEN_URL -Method POST -ContentType "application/json" -Body $invalidLogin } catch { [PSCustomObject]@{ statusCode = [int]$_.Exception.Response.StatusCode; body = $_.ErrorDetails.Message } }
+$invalidResult | ConvertTo-Json -Depth 10
+$invalidResult | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part3_invalid_login_output.json
+
+# Call the protected endpoint using the valid JWT.
+$SECURE_URL = "http://localhost:4566/_aws/execute-api/$API_ID/local/coupons/to_secure"
+$authHeaders = @{ Authorization = "Bearer $($tokenResponse.token)" }
+$secureResponse = Invoke-RestMethod -Uri $SECURE_URL -Method GET -Headers $authHeaders
+$secureResponse | ConvertTo-Json -Depth 10
+$secureResponse | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part3_secure_success_output.json
+
+# Confirm that an invalid token returns HTTP 403.
+$invalidTokenHeaders = @{ Authorization = "Bearer invalid-token" }
+$secureFailure = try { Invoke-RestMethod -Uri $SECURE_URL -Method GET -Headers $invalidTokenHeaders } catch { [PSCustomObject]@{ statusCode = [int]$_.Exception.Response.StatusCode; body = $_.ErrorDetails.Message } }
+$secureFailure | ConvertTo-Json -Depth 10
+$secureFailure | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part3_secure_failure_output.json
