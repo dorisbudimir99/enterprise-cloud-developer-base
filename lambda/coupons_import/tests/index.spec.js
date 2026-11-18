@@ -1,16 +1,36 @@
-const { handler } = require('../index.js');
+const sampleCoupon = require('../../../samples/t4_sample_coupon_import_event.json');
+const { createHandler } = require('../index.js');
 
 describe('Coupon import', () => {
+  test('creates a JSON object named with coupon_id', async () => {
+    const client = { send: jest.fn().mockResolvedValue({}) };
+    const result = await createHandler(client)({
+      body: JSON.stringify(sampleCoupon)
+    });
 
-  test('Should return success status', async (done) => {
+    expect(result.statusCode).toBe(200);
+    expect(JSON.parse(result.body)).toStrictEqual({ status: 'success' });
+    expect(client.send).toHaveBeenCalledTimes(1);
+    expect(client.send.mock.calls[0][0].input).toMatchObject({
+      Bucket: 'coupons',
+      Key: `${sampleCoupon.coupon_id}.json`,
+      ContentType: 'application/json'
+    });
+    expect(JSON.parse(client.send.mock.calls[0][0].input.Body)).toStrictEqual(sampleCoupon);
+  });
 
-    const expectedResponse = { status: 'success' };
+  test('supports the supplied direct event format', async () => {
+    const client = { send: jest.fn().mockResolvedValue({}) };
+    const result = await createHandler(client)(sampleCoupon);
 
-    const response = await handler({}, null);
-    const responseParsed = JSON.parse(response.body);
+    expect(result.statusCode).toBe(200);
+  });
 
-    expect(responseParsed).toStrictEqual(expectedResponse);
+  test('returns 400 when coupon_id is missing', async () => {
+    const client = { send: jest.fn() };
+    const result = await createHandler(client)({ body: '{}' });
 
-    done();
+    expect(result.statusCode).toBe(400);
+    expect(client.send).not.toHaveBeenCalled();
   });
 });

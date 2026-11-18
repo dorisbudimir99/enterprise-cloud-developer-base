@@ -107,3 +107,54 @@ $invalidTokenHeaders = @{ Authorization = "Bearer invalid-token" }
 $secureFailure = try { Invoke-RestMethod -Uri $SECURE_URL -Method GET -Headers $invalidTokenHeaders } catch { [PSCustomObject]@{ statusCode = [int]$_.Exception.Response.StatusCode; body = $_.ErrorDetails.Message } }
 $secureFailure | ConvertTo-Json -Depth 10
 $secureFailure | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part3_secure_failure_output.json
+
+Assessment Part 4 commands
+
+# Confirm LocalStack and inspect the existing import endpoints.
+docker ps --filter "name=enterprise-cloud-localstack"
+$API_ID = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack apigateway get-rest-apis --query "items[?name=='coupons'].id | [0]" --output text
+aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack apigateway get-resources --rest-api-id $API_ID --query "items[?contains(path, 'import')].{Path:path,Methods:resourceMethods}"
+
+# Install dependencies and run both Part 4 unit-test suites.
+npm install --prefix .\lambda\coupons_import
+npm install --prefix .\lambda\coupons_import_presigned_url
+npm test --prefix .\lambda\coupons_import -- --runInBand --json --outputFile=..\..\part4_import_unit_test_output.json
+npm test --prefix .\lambda\coupons_import_presigned_url -- --runInBand --json --outputFile=..\..\part4_presigned_url_unit_test_output.json
+
+# Create the private coupons bucket and add the MFA deletion policy.
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t4_create_s3_bucket.sh"
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t4_add_bucket_policy.sh"
+
+# Package and deploy both Part 4 Lambda functions.
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t4_update_coupons_import_lambda.sh"
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t4_update_coupons_import_presigned_url_lambda.sh"
+
+# Import the supplied coupon through POST /coupons/import.
+$IMPORT_URL = "http://localhost:4566/_aws/execute-api/$API_ID/local/coupons/import"
+$importBody = Get-Content -Raw .\samples\t4_sample_coupon_import_event.json
+$importResponse = Invoke-RestMethod -Uri $IMPORT_URL -Method POST -ContentType "application/json" -Body $importBody
+$importResponse | ConvertTo-Json
+$importResponse | ConvertTo-Json | Set-Content -Encoding UTF8 .\part4_import_api_output.json
+
+# List and download the JSON object named with coupon_id.
+$COUPON_KEY = "$((Get-Content -Raw .\samples\t4_sample_coupon_import_event.json | ConvertFrom-Json).coupon_id).json"
+$s3Objects = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack s3api list-objects-v2 --bucket coupons | ConvertFrom-Json
+$s3Objects | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part4_s3_objects_output.json
+aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack s3api get-object --bucket coupons --key $COUPON_KEY .\part4_imported_coupon.json
+
+# Request a presigned URL for coupon.json and upload the coupon with HTTP PUT.
+$PRESIGNED_ENDPOINT = "http://localhost:4566/_aws/execute-api/$API_ID/local/coupons/import_presigned_url"
+$presignedBody = @{ filename = "coupon.json" } | ConvertTo-Json
+$presignedResponse = Invoke-RestMethod -Uri $PRESIGNED_ENDPOINT -Method POST -ContentType "application/json" -Body $presignedBody
+$presignedResponse | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part4_presigned_url_output.json
+$uploadResponse = Invoke-WebRequest -UseBasicParsing -Uri $presignedResponse.url -Method PUT -ContentType "application/json" -Body $importBody
+$uploadEvidence = [PSCustomObject]@{ statusCode = $uploadResponse.StatusCode; uploadedFile = "coupon.json" }
+$uploadEvidence | ConvertTo-Json | Set-Content -Encoding UTF8 .\part4_presigned_upload_output.json
+aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack s3api get-object --bucket coupons --key coupon.json .\part4_presigned_coupon.json
+
+# Save the private ACL and MFA deletion policy as JSON evidence.
+$bucketAcl = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack s3api get-bucket-acl --bucket coupons | ConvertFrom-Json
+$bucketAcl | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part4_bucket_acl_output.json
+$bucketPolicyResponse = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack s3api get-bucket-policy --bucket coupons | ConvertFrom-Json
+$bucketPolicy = $bucketPolicyResponse.Policy | ConvertFrom-Json
+$bucketPolicy | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part4_bucket_policy_output.json

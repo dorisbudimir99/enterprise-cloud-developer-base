@@ -1,0 +1,28 @@
+﻿{
+    "Contents":  [
+                     {
+                         "Key":  "319326de971100158f6fa0daeec978fba1f17e4b.json",
+                         "LastModified":  "2026-11-18T04:20:46+00:00",
+                         "ETag":  "\"cad4dc6cf51c669fe1dc9aebfe864769\"",
+                         "ChecksumAlgorithm":  [
+                                                   "CRC32"
+                                               ],
+                         "ChecksumType":  "FULL_OBJECT",
+                         "Size":  358,
+                         "StorageClass":  "STANDARD"
+                     },
+                     {
+                         "Key":  "coupon.json",
+                         "LastModified":  "2026-11-18T04:40:43+00:00",
+                         "ETag":  "\"c20179694a1dedf64f3ba89735515445\"",
+                         "ChecksumAlgorithm":  [
+                                                   "CRC64NVME"
+                                               ],
+                         "ChecksumType":  "FULL_OBJECT",
+                         "Size":  396,
+                         "StorageClass":  "STANDARD"
+                     }
+                 ],
+    "RequestCharged":  null,
+    "Prefix":  ""
+}

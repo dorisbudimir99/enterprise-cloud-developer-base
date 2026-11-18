@@ -36,3 +36,17 @@ Part 3 secures the API with:
 - `GET /coupons/to_secure`, which returns HTTP 403 when token validation fails.
 
 The repository includes unit-test reports and live API output for successful authentication, invalid credentials, valid protected access, and invalid-token rejection.
+
+## Assessment Part 4
+
+Part 4 implements file management with:
+
+- a private LocalStack S3 bucket named `coupons`;
+- a bucket policy that denies object deletion when multifactor authentication is not present;
+- `coupons_import`, which writes each coupon as JSON using `<coupon_id>.json`;
+- `POST /coupons/import`, which exposes the direct import function;
+- `coupons_import_presigned_url`, which generates a 15-minute upload URL restricted to the requested JSON filename;
+- `POST /coupons/import_presigned_url`, which lets a client request the upload URL;
+- a successful HTTP PUT of `coupon.json` directly to the S3 bucket.
+
+The repository includes unit-test reports, API responses, S3 object output, uploaded JSON files, private-ACL output, and bucket-policy output for Part 4.

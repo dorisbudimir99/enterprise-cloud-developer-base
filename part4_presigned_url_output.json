@@ -1,0 +1,6 @@
+﻿{
+    "status":  "success",
+    "filename":  "coupon.json",
+    "url":  "http://localhost.localstack.cloud:4566/coupons/coupon.json?X-Amz-Algorithm=AWS4-HMAC-SHA256\u0026X-Amz-Content-Sha256=UNSIGNED-PAYLOAD\u0026X-Amz-Credential=LSIAQAAAAAAACHQWYN3F%2F20261118%2Fus-east-1%2Fs3%2Faws4_request\u0026X-Amz-Date=20261118T044042Z\u0026X-Amz-Expires=900\u0026X-Amz-Signature=4ce7c5d88eb14eb7fdb83c68eb932f3ce4cae0e017389bd08f9897b376512679\u0026X-Amz-SignedHeaders=host\u0026x-id=PutObject",
+    "expiresIn":  900
+}
