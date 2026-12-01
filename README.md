@@ -50,3 +50,17 @@ Part 4 implements file management with:
 - a successful HTTP PUT of `coupon.json` directly to the S3 bucket.
 
 The repository includes unit-test reports, API responses, S3 object output, uploaded JSON files, private-ACL output, and bucket-policy output for Part 4.
+
+## Assessment Part 5
+
+Part 5 implements asynchronous communication and data processing with:
+
+- a provisioned LocalStack Kinesis stream named `coupons` with five shards;
+- `coupons_event_publisher`, which converts the supplied API event to the required stream-message format and partitions it by `coupon_id`;
+- `POST /coupons/event_publisher`, which publishes coupon events to Kinesis;
+- a LocalStack SNS topic named `coupons`;
+- an SNS topic policy that denies subscriptions using protocols other than email;
+- `coupons_notification_sender`, which publishes the required email message with the subject `A new coupon is available`;
+- `POST /coupons/notification_sender`, which publishes coupon notifications to SNS.
+
+The repository includes unit-test reports, live API responses, five-shard stream configuration, decoded Kinesis records, and SNS topic-policy output for Part 5.

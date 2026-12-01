@@ -158,3 +158,62 @@ $bucketAcl | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part4_bucke
 $bucketPolicyResponse = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack s3api get-bucket-policy --bucket coupons | ConvertFrom-Json
 $bucketPolicy = $bucketPolicyResponse.Policy | ConvertFrom-Json
 $bucketPolicy | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part4_bucket_policy_output.json
+
+Assessment Part 5 commands
+
+# Confirm LocalStack. If its resources were reset, rerun the supplied bootstrap.
+docker ps --filter "name=enterprise-cloud-localstack"
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t0_bootstrap_environment.sh"
+
+# Install dependencies and run both Part 5 unit-test suites.
+npm install --prefix .\lambda\coupons_event_publisher
+npm install --prefix .\lambda\coupons_notification_sender
+npm test --prefix .\lambda\coupons_event_publisher -- --runInBand --json --outputFile=..\..\part5_event_publisher_unit_test_output.json
+npm test --prefix .\lambda\coupons_notification_sender -- --runInBand --json --outputFile=..\..\part5_notification_sender_unit_test_output.json
+
+# Create the five-shard Kinesis stream and the SNS topic with its email-only policy.
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t5_create_coupons_stream.sh"
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t5_create_coupons_topic.sh"
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t5_add_policy_to_coupons_topic.sh"
+
+# Package and deploy both Part 5 Lambda functions.
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t5_update_coupons_event_publisher_lambda.sh"
+wsl bash -lc "cd /mnt/c/Users/doris/enterprise-cloud-developer-base && export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=''; bash scripts/t5_update_coupons_notification_sender_lambda.sh"
+
+# Publish the supplied coupon event through API Gateway.
+$API_ID = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack apigateway get-rest-apis --query "items[?name=='coupons'].id | [0]" --output text
+$EVENT_URL = "http://localhost:4566/_aws/execute-api/$API_ID/local/coupons/event_publisher"
+$streamBody = Get-Content -Raw .\samples\t5_sample_stream_input_event.json
+$eventResponse = Invoke-RestMethod -Uri $EVENT_URL -Method POST -ContentType "application/json" -Body $streamBody
+$eventResponse | ConvertTo-Json | Set-Content -Encoding UTF8 .\part5_event_publisher_api_output.json
+
+# Save the stream configuration and decode the records from all five shards.
+$streamOutput = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack kinesis describe-stream-summary --stream-name coupons | ConvertFrom-Json
+$streamOutput | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part5_kinesis_stream_output.json
+$shards = (aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack kinesis list-shards --stream-name coupons | ConvertFrom-Json).Shards
+$decodedRecords = @()
+foreach ($shard in $shards) {
+    $iterator = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack kinesis get-shard-iterator --stream-name coupons --shard-id $shard.ShardId --shard-iterator-type TRIM_HORIZON --query "ShardIterator" --output text
+    $records = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack kinesis get-records --shard-iterator $iterator | ConvertFrom-Json
+    foreach ($record in $records.Records) {
+        $decodedRecords += [PSCustomObject]@{
+            shardId = $shard.ShardId
+            partitionKey = $record.PartitionKey
+            data = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($record.Data)) | ConvertFrom-Json)
+        }
+    }
+}
+$decodedRecords | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part5_kinesis_records_output.json
+
+# Publish the supplied coupon notification through API Gateway.
+$NOTIFICATION_URL = "http://localhost:4566/_aws/execute-api/$API_ID/local/coupons/notification_sender"
+$notificationBody = Get-Content -Raw .\samples\t5_sample_notification_input_event.json
+$notificationResponse = Invoke-RestMethod -Uri $NOTIFICATION_URL -Method POST -ContentType "application/json" -Body $notificationBody
+$notificationResponse | ConvertTo-Json | Set-Content -Encoding UTF8 .\part5_notification_sender_api_output.json
+
+# Save the SNS topic ARN and email-only subscription policy.
+$TOPIC_ARN = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack sns list-topics --query "Topics[?ends_with(TopicArn, ':coupons')].TopicArn | [0]" --output text
+$topicOutput = aws --no-cli-pager --endpoint-url http://localhost:4566 --profile localstack sns get-topic-attributes --topic-arn $TOPIC_ARN | ConvertFrom-Json
+$topicPolicy = $topicOutput.Attributes.Policy | ConvertFrom-Json
+$topicEvidence = [PSCustomObject]@{ topicArn = $TOPIC_ARN; policy = $topicPolicy }
+$topicEvidence | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\part5_sns_topic_output.json
